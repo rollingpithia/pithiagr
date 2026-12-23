@@ -1,5 +1,7 @@
-// Pithia hero playground — discovers numbered models, normalises each on load,
-// and spaces them evenly round the orbit ring.
+// Pithia hero — the blurred ring of papers behind the homepage header.
+//
+// Loads the numbered models, squares each one up, spaces them round a ring with
+// the camera in the middle, and draws only the ones in front of the camera.
 //
 // Auto-detected per model, then overridable per file in HERO_OBJECT_FIXES:
 //   1. which way the printed cover faces        (outside vs inside)
@@ -9,50 +11,22 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
-import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import {
   HERO_OBJECT_FIXES,
   HERO_OBJECT_ROTATION,
-  HERO_OBJECT_SCAN,
   HERO_OBJECT_SIZE_CM,
   HERO_ORBIT,
+  HERO_ORBIT_STACKED,
+  HERO_RENDER,
   HERO_RING_MIN,
   FLAGS,
-  heroObjectCandidates,
+  heroObjectUrls,
 } from '$lib/hero-objects.js';
+import { createPace } from '$lib/pace.js';
 
 const INTRO_DURATION = 1500;
 const DEV = import.meta.env.DEV;
 const MAX_TRIS_SCANNED = 200000;
-
-/** Past this many packs the texture memory gets worth thinking about. */
-const HEAVY_RING_WARNING = 24;
-
-/**
- * Packs outside the camera's view are not drawn (colour or shadow).
- * The pad covers the pack itself; the slack keeps a little extra arc past
- * the frame so a neighbour can still cast its shadow, on any aspect ratio.
- */
-const VIEW_CULL_PAD = 6;
-const VIEW_CULL_SLACK = Math.sin(0.28);
-
-let maxAnisotropy = 1;
-
-const PLACEHOLDER_COLORS = [
-  0xc8b8a8, 0xb8a898, 0xd4c4b4, 0xa89888,
-  0xccc0b0, 0xb0a090, 0xd0c0b0, 0x988878,
-];
-
-/** Every texture slot three.js might be holding, for teardown. */
-const TEXTURE_SLOTS = [
-  'map', 'lightMap', 'aoMap', 'emissiveMap', 'bumpMap', 'normalMap',
-  'displacementMap', 'roughnessMap', 'metalnessMap', 'alphaMap',
-  'envMap', 'specularMap', 'clearcoatMap', 'clearcoatNormalMap',
-  'clearcoatRoughnessMap', 'iridescenceMap', 'iridescenceThicknessMap',
-  'sheenColorMap', 'sheenRoughnessMap', 'transmissionMap', 'thicknessMap',
-  'specularIntensityMap', 'specularColorMap', 'anisotropyMap',
-];
 
 function degToRad(deg) {
   return (deg * Math.PI) / 180;
@@ -92,43 +66,6 @@ function stripCamerasAndLights(root) {
 
 function materialsOf(mesh) {
   return Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-}
-
-// ---------------------------------------------------------------------------
-// Teardown
-//
-// Clones share geometry, materials and textures, so collect uniques first and
-// dispose each exactly once. Textures are the expensive part — the packs carry
-// half-megabyte JPEGs, and material.dispose() does NOT free them.
-// ---------------------------------------------------------------------------
-
-function disposeSceneResources(scene) {
-  const geometries = new Set();
-  const materials = new Set();
-  const textures = new Set();
-
-  scene.traverse((child) => {
-    if (!child.isMesh) return;
-    if (child.geometry) geometries.add(child.geometry);
-    for (const mat of materialsOf(child)) {
-      if (!mat) continue;
-      materials.add(mat);
-      for (const slot of TEXTURE_SLOTS) {
-        const tex = mat[slot];
-        if (tex && tex.isTexture) textures.add(tex);
-      }
-    }
-  });
-
-  for (const geometry of geometries) geometry.dispose();
-  for (const texture of textures) texture.dispose();
-  for (const material of materials) material.dispose();
-
-  if (DEV) {
-    console.info(
-      `[hero] freed ${geometries.size} geometries, ${materials.size} materials, ${textures.size} textures`,
-    );
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -497,228 +434,350 @@ function fitHeroModel(object, file) {
   return model;
 }
 
-function createOrbitPivot(model) {
-  const pivot = new THREE.Group();
-  pivot.add(model);
-  return pivot;
-}
-
-function createPlaceholder(index) {
-  const { width, height } = HERO_OBJECT_SIZE_CM;
-  const geometry = new THREE.BoxGeometry(width, height, width * 0.05);
-  const color = PLACEHOLDER_COLORS[index % PLACEHOLDER_COLORS.length];
-  const material = new THREE.MeshStandardMaterial({
-    color,
-    roughness: 0.95,
-    metalness: 0,
-    emissive: color,
-    emissiveIntensity: 0.08,
-    transparent: true,
-    opacity: 0.35,
-  });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-function enableShadows(object) {
-  object.traverse((child) => {
-    if (child.isMesh) {
-      child.castShadow = true;
-      child.receiveShadow = true;
-    }
-  });
-}
-
-function applyMeshDefaults(object) {
-  object.traverse((child) => {
-    if (!child.isMesh) return;
-    for (const mat of materialsOf(child)) {
-      if (!mat) continue;
-      if (mat.map) {
-        mat.map.colorSpace = THREE.SRGBColorSpace;
-        mat.map.anisotropy = maxAnisotropy;
-        mat.map.needsUpdate = true;
-      }
-    }
-  });
-}
+// ---------------------------------------------------------------------------
+// Loading
+// ---------------------------------------------------------------------------
 
 async function loadGltf(url) {
-  const loader = new GLTFLoader();
-  const gltf = await loader.loadAsync(url);
+  const gltf = await new GLTFLoader().loadAsync(url);
   const model = gltf.scene;
   stripCamerasAndLights(model);
   if (FLAGS.dedupeCopies) dedupeOverlappingCopies(model);
-  if (!hasMesh(model)) throw new Error('No meshes in GLB');
   return bakeTransforms(model);
 }
 
 async function loadObj(url) {
-  const [path, query = ''] = url.split('?');
-  const basePath = path.slice(0, path.lastIndexOf('/') + 1);
-  const suffix = query ? `?${query}` : '';
-  const mtlName = fileNameOf(url).replace(/\.obj$/i, '.mtl') + suffix;
-
+  const [{ OBJLoader }, { MTLLoader }] = await Promise.all([
+    import('three/addons/loaders/OBJLoader.js'),
+    import('three/addons/loaders/MTLLoader.js'),
+  ]);
   const loader = new OBJLoader();
   try {
-    const mtlLoader = new MTLLoader();
-    mtlLoader.setPath(basePath);
-    const materials = await mtlLoader.loadAsync(mtlName);
+    const materials = await new MTLLoader()
+      .setPath(url.slice(0, url.lastIndexOf('/') + 1))
+      .loadAsync(fileNameOf(url).replace(/\.obj$/i, '.mtl'));
     materials.preload();
     loader.setMaterials(materials);
   } catch {
     // optional .mtl
   }
+  return bakeTransforms(await loader.loadAsync(url));
+}
 
-  const object = await loader.loadAsync(url);
-  object.traverse((child) => {
-    if (child.isMesh && !child.material) {
-      child.material = new THREE.MeshStandardMaterial({
-        color: 0xd4c4b4,
-        roughness: 0.85,
-        metalness: 0.05,
-      });
+/** The papers are small and blurred on screen: big artwork only costs memory. */
+function shrinkTexture(map) {
+  const image = map.image;
+  const limit = HERO_RENDER.textureWidth;
+  if (!image?.width || image.width <= limit) return;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = limit;
+  canvas.height = Math.max(1, Math.round((image.height * limit) / image.width));
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  map.image = canvas;
+  map.needsUpdate = true;
+  image.close?.();
+}
+
+/** Each stretch of triangles in a mesh together with the material it uses. */
+function partsOf(mesh) {
+  const total = (mesh.geometry.index ?? mesh.geometry.attributes.position).count;
+  if (!Array.isArray(mesh.material)) return [{ material: mesh.material, start: 0, count: total }];
+  return mesh.geometry.groups.map((g) => ({
+    material: mesh.material[g.materialIndex],
+    start: g.start,
+    count: Math.min(g.count, total - g.start),
+  }));
+}
+
+/**
+ * Turns a fitted model into one mesh per piece of artwork, so a paper costs one
+ * draw call. Flat-coloured parts (edges, paper stack) travel along as vertex
+ * colours.
+ */
+function toDrawable(model) {
+  model.updateMatrixWorld(true);
+
+  const batches = new Map();
+  const batchFor = (map) => {
+    if (!batches.has(map)) batches.set(map, { position: [], normal: [], uv: [], tint: [] });
+    return batches.get(map);
+  };
+  const plain = [];
+
+  model.traverse((child) => {
+    if (!child.isMesh) return;
+    if (!child.geometry.attributes.normal) child.geometry.computeVertexNormals();
+    for (const part of partsOf(child)) {
+      if (part.material?.map) addPart(batchFor(part.material.map), child, part);
+      else plain.push([child, part]);
     }
   });
-  return bakeTransforms(object);
-}
 
-async function loadModelFromUrl(url) {
-  const ext = extensionOf(url);
-  if (ext === '.glb' || ext === '.gltf') return loadGltf(url);
-  if (ext === '.obj') return loadObj(url);
-  throw new Error(`Unsupported format: ${url}`);
-}
+  const first = batches.keys().next().value ?? null;
+  for (const [child, part] of plain) addPart(batchFor(first), child, part);
 
-/** Returns a loaded slot, or null if none of the candidates worked. */
-async function tryLoadHeroObject(candidates, index) {
-  for (const url of candidates) {
-    try {
-      const file = fileNameOf(url);
-      const model = await loadModelFromUrl(url);
-      if (!hasMesh(model)) throw new Error('No meshes in file');
-      applyMeshDefaults(model);
-      const fitted = fitHeroModel(model, file);
-      enableShadows(fitted);
-      return { pivot: createOrbitPivot(fitted), model: fitted, file, url, index };
-    } catch (err) {
-      if (DEV) console.debug(`[hero] ${fileNameOf(url)} — not usable`, err);
+  const drawable = new THREE.Group();
+  for (const [map, batch] of batches) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(batch.position, 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(batch.normal, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(batch.uv, 2));
+    geometry.setAttribute('tint', new THREE.Float32BufferAttribute(batch.tint, 4));
+    if (map) {
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 4;
+      map.needsUpdate = true;
     }
+    drawable.add(new THREE.Mesh(geometry, createPaperMaterial(map)));
   }
-  return null;
+  return drawable;
 }
 
-// ---------------------------------------------------------------------------
-// Discovery — walk 01, 02, 03 … and take everything that's there
-// ---------------------------------------------------------------------------
+function addPart(batch, mesh, { material, start, count }) {
+  const { position, normal, uv } = mesh.geometry.attributes;
+  const index = mesh.geometry.index;
+  const normalMatrix = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+  const map = material?.map ?? null;
+  const color = material?.color ?? new THREE.Color(0xd4c4b4);
+  const p = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const t = new THREE.Vector2();
+  map?.updateMatrix();
 
-/** true = there, false = not there, null = can't tell (HEAD unavailable). */
-async function probeUrl(url) {
+  for (let i = start; i < start + count; i++) {
+    const v = index ? index.getX(i) : i;
+    p.fromBufferAttribute(position, v).applyMatrix4(mesh.matrixWorld);
+    n.fromBufferAttribute(normal, v).applyMatrix3(normalMatrix).normalize();
+    if (uv) t.fromBufferAttribute(uv, v);
+    if (map) t.applyMatrix3(map.matrix);
+    batch.position.push(p.x, p.y, p.z);
+    batch.normal.push(n.x, n.y, n.z);
+    batch.uv.push(t.x, t.y);
+    batch.tint.push(color.r, color.g, color.b, map ? 1 : 0);
+  }
+}
+
+/** Returns a paper ready to draw, or null if the file can't be used. */
+async function loadPaper(url) {
+  const file = fileNameOf(url);
   try {
-    const response = await fetch(url, { method: 'HEAD', cache: 'no-store' });
-    if (!response.ok) return false;
-    // Static hosts with an SPA fallback answer missing files with the shell.
-    const type = response.headers.get('content-type') || '';
-    return !type.includes('text/html');
-  } catch {
+    const model = extensionOf(url) === '.obj' ? await loadObj(url) : await loadGltf(url);
+    if (!hasMesh(model)) throw new Error('No meshes in file');
+    model.traverse((child) => {
+      if (!child.isMesh) return;
+      for (const mat of materialsOf(child)) if (mat?.map) shrinkTexture(mat.map);
+    });
+    return toDrawable(fitHeroModel(model, file));
+  } catch (err) {
+    if (DEV) console.warn(`[hero] ${file} — not usable`, err);
     return null;
   }
 }
 
+// ---------------------------------------------------------------------------
+// Shaders
+// ---------------------------------------------------------------------------
+
+const PAPER_VERTEX = /* glsl */ `
+  attribute vec4 tint; // rgb: flat colour · a: 1 where the artwork goes
+  varying vec4 vTint;
+  varying vec2 vUv;
+  varying vec3 vNormal;
+
+  void main() {
+    vTint = tint;
+    vUv = uv;
+    vNormal = mat3(modelMatrix) * normal;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
 /**
- * Walks the numbered sequence in batches, stopping once it hits a run of gaps.
- * `test(index)` resolves to a truthy result for a hit, or null for a gap.
+ * Soft ambient light, one sun, the ACES film curve, sRGB out. Written out here
+ * instead of using three's standard material: it compiles in a fraction of the
+ * time on phones, and the result can be blurred without changing its colours.
  */
-async function scanNumbered(test) {
-  const { max, missTolerance, batchSize } = HERO_OBJECT_SCAN;
-  const found = [];
-  let misses = 0;
-  let next = 0;
+const PAPER_FRAGMENT = /* glsl */ `
+  uniform sampler2D artwork;
+  varying vec4 vTint;
+  varying vec2 vUv;
+  varying vec3 vNormal;
 
-  while (next < max && misses <= missTolerance) {
-    const batch = [];
-    for (let k = 0; k < batchSize && next + k < max; k++) batch.push(next + k);
-    next += batch.length;
+  const vec3 SUN = vec3(0.53452, 0.80178, 0.26726); // normalize(20, 30, 10)
+  const float AMBIENT = 0.6;
+  const float SUNLIGHT = 1.55;
 
-    const results = await Promise.all(batch.map((i) => test(i)));
+  const mat3 ACES_IN = mat3(
+    0.59719, 0.07600, 0.02840,
+    0.35458, 0.90834, 0.13383,
+    0.04823, 0.01566, 0.83777
+  );
+  const mat3 ACES_OUT = mat3(
+     1.60475, -0.10208, -0.00327,
+    -0.53108,  1.10813, -0.07276,
+    -0.07367, -0.00605,  1.07602
+  );
 
-    for (const result of results) {
-      if (result) {
-        found.push(result);
-        misses = 0;
-      } else {
-        misses++;
-        if (misses > missTolerance) break;
-      }
-    }
+  vec3 film(vec3 c) {
+    c = ACES_IN * (c / 0.6);
+    c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081);
+    return clamp(ACES_OUT * c, 0.0, 1.0);
   }
 
-  return found;
-}
-
-async function discoverHeroObjects(base, cacheToken) {
-  const firstCandidate = heroObjectCandidates(base, 0, cacheToken)[0];
-  const canProbe = (await probeUrl(firstCandidate)) !== null;
-
-  if (canProbe) {
-    // Cheap pass first, so missing numbers don't fill the console with 404s.
-    const hits = await scanNumbered(async (index) => {
-      for (const url of heroObjectCandidates(base, index, cacheToken)) {
-        if ((await probeUrl(url)) === true) return { index, url };
-      }
-      return null;
-    });
-    const loaded = await Promise.all(hits.map((hit) => tryLoadHeroObject([hit.url], hit.index)));
-    return loaded.filter(Boolean);
+  vec3 toSRGB(vec3 c) {
+    return mix(1.055 * pow(c, vec3(0.41666)) - 0.055, c * 12.92, step(c, vec3(0.0031308)));
   }
 
-  // No usable HEAD — fall back to trying the loads themselves.
-  return scanNumbered((index) => tryLoadHeroObject(heroObjectCandidates(base, index, cacheToken), index));
+  void main() {
+    vec3 n = normalize(gl_FrontFacing ? vNormal : -vNormal);
+    vec3 albedo = mix(vTint.rgb, texture2D(artwork, vUv).rgb, vTint.a);
+    float light = AMBIENT + SUNLIGHT * max(dot(n, SUN), 0.0);
+    gl_FragColor = vec4(toSRGB(film(albedo * light / 3.14159265)), 1.0);
+  }
+`;
+
+function createPaperMaterial(map) {
+  return new THREE.ShaderMaterial({
+    vertexShader: PAPER_VERTEX,
+    fragmentShader: PAPER_FRAGMENT,
+    uniforms: { artwork: { value: map } },
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
 }
+
+/** One direction of a Gaussian blur: nine pixels folded into five reads. */
+const BLUR_FRAGMENT = /* glsl */ `
+  uniform sampler2D frame;
+  uniform vec2 direction;
+  uniform vec3 weights;
+  uniform vec2 offsets;
+  varying vec2 vUv;
+
+  void main() {
+    vec4 sum = texture2D(frame, vUv) * weights.x;
+    sum += (texture2D(frame, vUv + direction * offsets.x) + texture2D(frame, vUv - direction * offsets.x)) * weights.y;
+    sum += (texture2D(frame, vUv + direction * offsets.y) + texture2D(frame, vUv - direction * offsets.y)) * weights.z;
+    gl_FragColor = sum;
+  }
+`;
+
+function createBlurMaterial() {
+  return new THREE.ShaderMaterial({
+    vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: BLUR_FRAGMENT,
+    uniforms: {
+      frame: { value: null },
+      direction: { value: new THREE.Vector2() },
+      weights: { value: new THREE.Vector3() },
+      offsets: { value: new THREE.Vector2() },
+    },
+    blending: THREE.NoBlending,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
+}
+
+function setBlurRadius(material, sigma) {
+  const g = [0, 1, 2, 3, 4].map((x) => Math.exp((-x * x) / (2 * sigma * sigma)));
+  const total = g[0] + 2 * (g[1] + g[2] + g[3] + g[4]);
+  const near = g[1] + g[2];
+  const far = g[3] + g[4];
+  material.uniforms.weights.value.set(g[0] / total, near / total, far / total);
+  material.uniforms.offsets.value.set((g[1] + 2 * g[2]) / near, (3 * g[3] + 4 * g[4]) / far);
+}
+
+/** Draws the scene small, softens it across and then down, onto the canvas. */
+function createSoftFocus(renderer) {
+  const sharp = new THREE.WebGLRenderTarget(1, 1, { samples: 4 });
+  const half = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+  const across = createBlurMaterial();
+  const down = createBlurMaterial();
+  across.uniforms.frame.value = sharp.texture;
+  down.uniforms.frame.value = half.texture;
+
+  // A single triangle that covers the whole picture.
+  const cover = new THREE.BufferGeometry();
+  cover.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+  const sheet = new THREE.Mesh(cover, across);
+  sheet.frustumCulled = false;
+  const sheetScene = new THREE.Scene();
+  sheetScene.add(sheet);
+  const sheetCamera = new THREE.Camera();
+
+  const pass = (material, target) => {
+    sheet.material = material;
+    renderer.setRenderTarget(target);
+    renderer.render(sheetScene, sheetCamera);
+  };
+
+  return {
+    resize(width, height, { scale, samples }) {
+      const w = Math.max(1, Math.round(width * scale));
+      const h = Math.max(1, Math.round(height * scale));
+      renderer.setSize(w, h, false);
+      if (sharp.samples !== samples) {
+        sharp.dispose();
+        sharp.samples = samples;
+      }
+      sharp.setSize(w, h);
+      half.setSize(w, h);
+      across.uniforms.direction.value.set(1 / w, 0);
+      down.uniforms.direction.value.set(0, 1 / h);
+      for (const material of [across, down]) setBlurRadius(material, HERO_RENDER.blur * scale);
+    },
+    render(scene, camera) {
+      renderer.setRenderTarget(sharp);
+      renderer.render(scene, camera);
+      pass(across, half);
+      pass(down, null);
+    },
+    dispose() {
+      sharp.dispose();
+      half.dispose();
+      across.dispose();
+      down.dispose();
+      cover.dispose();
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The ring
+// ---------------------------------------------------------------------------
 
 /**
- * One pivot per ring slot, cycling through the models in order.
+ * One paper per ring slot, cycling through the models in order.
  *
  * The count is rounded up to a whole number of passes through the list, so
  * each model appears the same number of times and its copies land evenly
  * spaced — with 8 models and 16 slots, a pack and its duplicate are on
  * opposite sides of the ring and never on screen together.
  */
-function buildRing(loaded) {
-  if (loaded.length === 0) {
+function buildRing(papers) {
+  const target = Math.max(HERO_RING_MIN, papers.length, Number(HERO_ORBIT.density) || 0);
+  const count = Math.ceil(target / papers.length) * papers.length;
+  const radius = ringRadius(count);
+
+  return Array.from({ length: count }, (_, i) => {
+    const heroRadius = radius + Math.sin(i * 3.17) * HERO_ORBIT.variance;
+    const heroY = Math.cos(i * 2.39) * HERO_ORBIT.heightY;
     return {
-      pivots: Array.from({ length: HERO_RING_MIN }, (_, i) => createOrbitPivot(createPlaceholder(i))),
-      passes: 0,
+      // Copies share geometry, artwork and shader with the original.
+      mesh: i < papers.length ? papers[i] : papers[i % papers.length].clone(),
+      baseAngle: (i / count) * Math.PI * 2,
+      heroRadius,
+      heroY,
+      visionRadius: heroRadius + 10 + Math.random() * 12,
+      visionY: heroY * 2.0 + (Math.random() - 0.5) * 30,
+      visionRotX: (Math.random() - 0.5) * Math.PI,
+      visionRotZ: (Math.random() - 0.5) * Math.PI,
     };
-  }
-
-  const target = Math.max(HERO_RING_MIN, loaded.length, Number(HERO_ORBIT.density) || 0);
-  const passes = Math.max(1, Math.ceil(target / loaded.length));
-  const count = passes * loaded.length;
-
-  const pivots = [];
-  for (let i = 0; i < count; i++) {
-    if (i < loaded.length) {
-      pivots.push(loaded[i].pivot);
-    } else {
-      const clone = loaded[i % loaded.length].model.clone(true);
-      enableShadows(clone);
-      pivots.push(createOrbitPivot(clone));
-    }
-  }
-
-  if (DEV) {
-    const apart = passes > 1 ? `, copies ${(360 / passes).toFixed(0)}° apart` : '';
-    console.info(`[hero] ${loaded.length} model(s) × ${passes} → ${count} in the ring${apart}`);
-    if (loaded.length > HEAVY_RING_WARNING) {
-      console.warn(
-        `[hero] ${loaded.length} textures on screen at once — watch GPU memory if the packs are large JPEGs.`,
-      );
-    }
-  }
-  return { pivots, passes };
+  });
 }
 
 /** Only widens if papers would otherwise start overlapping. */
@@ -732,250 +791,239 @@ function ringRadius(count) {
   return radius;
 }
 
+/** Largest distance from a paper's centre to one of its corners. */
+function paperReach(papers) {
+  const box = new THREE.Box3();
+  return Math.max(...papers.map((paper) => {
+    box.setFromObject(paper);
+    return Math.max(box.min.length(), box.max.length());
+  }));
+}
+
 /**
+ * Starts the header. Aborting `signal` stops it at any point — also halfway
+ * through loading — and gives the graphics memory back.
+ *
  * @param {HTMLElement} container
- * @param {{ base?: string }} [options]
- * @returns {Promise<() => void>}
+ * @param {{ base?: string, signal: AbortSignal }} options
  */
-export async function initThreeHero(container, { base = '' } = {}) {
-  THREE.Cache.clear();
+export async function initThreeHero(container, { base = '', signal }) {
+  const papers = (await Promise.all(heroObjectUrls(base).map(loadPaper))).filter(Boolean);
 
-  const scene = new THREE.Scene();
+  const freePapers = () => {
+    for (const paper of papers) {
+      for (const mesh of paper.children) {
+        mesh.geometry.dispose();
+        mesh.material.uniforms.artwork.value?.dispose();
+        mesh.material.dispose();
+      }
+    }
+  };
+  if (signal.aborted || papers.length === 0) return freePapers();
 
-  let width = window.innerWidth || 1024;
-  let height = window.innerHeight || 768;
-
-  const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 200);
-  camera.position.set(0, 0, 0);
-
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setSize(width, height);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const renderer = new THREE.WebGLRenderer({
+    alpha: true,
+    antialias: false, // edges are smoothed in createSoftFocus, on the small picture
+    depth: false,
+    powerPreference: 'low-power',
+  });
+  const softFocus = createSoftFocus(renderer);
   container.appendChild(renderer.domElement);
 
-  maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+  const frustum = new THREE.Frustum();
+  const sphere = new THREE.Sphere(new THREE.Vector3(), paperReach(papers));
 
-  scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+  const ring = FLAGS.lineUp ? [] : buildRing(papers);
+  for (const { mesh } of ring) scene.add(mesh);
 
-  const dirLight = new THREE.DirectionalLight(0xffffff, 2.5);
-  dirLight.position.set(20, 30, 10);
-  dirLight.castShadow = true;
-  dirLight.shadow.camera.left = -60;
-  dirLight.shadow.camera.right = 60;
-  dirLight.shadow.camera.top = 60;
-  dirLight.shadow.camera.bottom = -60;
-  dirLight.shadow.camera.far = 200;
-  dirLight.shadow.mapSize.width = 2048;
-  dirLight.shadow.mapSize.height = 2048;
-  scene.add(dirLight);
-
-  const objectsData = [];
-  let introStartMs = 0;
-  let frameId = 0;
-
-  const startIntro = () => {
-    if (introStartMs === 0) introStartMs = performance.now();
-  };
-  window.addEventListener('pithia:three-start', startIntro, { once: true });
-  if (window.__pithiaThreeStarted) startIntro();
-
-  const loaded = await discoverHeroObjects(base, '');
-
-  camera.lookAt(new THREE.Vector3(0, 0, -40));
-
-  function teardown(onResizeHandler, onScrollHandler) {
-    cancelAnimationFrame(frameId);
-    window.removeEventListener('pithia:three-start', startIntro);
-    if (onScrollHandler) window.removeEventListener('scroll', onScrollHandler);
-    if (onResizeHandler) window.removeEventListener('resize', onResizeHandler);
-    disposeSceneResources(scene);
-    renderer.dispose();
-    renderer.domElement.parentNode?.removeChild(renderer.domElement);
+  // Hand every picture to the GPU now, while the layer is still invisible, so
+  // nothing stutters later when a new paper drifts into view.
+  for (const paper of papers) {
+    for (const mesh of paper.children) {
+      const map = mesh.material.uniforms.artwork.value;
+      if (map) renderer.initTexture(map);
+    }
   }
 
-  // --- line-up mode: one of each, in a row, facing the camera -------------
-  if (FLAGS.lineUp && loaded.length > 0) {
-    const spacing = HERO_OBJECT_SIZE_CM.width * 1.3;
-    const half = (spacing * (loaded.length - 1) + HERO_OBJECT_SIZE_CM.width) / 2;
-    const hFov = 2 * Math.atan(Math.tan(degToRad(45) / 2) * (width / height));
-    const dist = Math.max(14, (half / Math.tan(hFov / 2)) * 1.2);
+  const { levels } = HERO_RENDER;
+  const pace = createPace('hero', levels.length, () => resize());
+  const settings = () => levels[Math.min(pace.level, levels.length - 1)];
 
-    loaded.forEach((slot, i) => {
-      const holder = new THREE.Group();
-      holder.add(slot.model);
-      holder.position.set(spacing * (i - (loaded.length - 1) / 2), 0, -dist);
-      scene.add(holder);
-    });
-
-    container.style.opacity = '1';
-    renderer.render(scene, camera);
-
-    const onResizeLine = () => {
-      width = window.innerWidth || 1024;
-      height = window.innerHeight || 768;
-      camera.aspect = width / height;
-      camera.updateProjectionMatrix();
-      renderer.setSize(width, height);
-      renderer.render(scene, camera);
-    };
-    window.addEventListener('resize', onResizeLine);
-
-    return () => teardown(onResizeLine, null);
-  }
-
-  // --- the ring ----------------------------------------------------------
-  const { pivots: meshes } = buildRing(loaded);
-  const numObjects = meshes.length;
-  const radius = ringRadius(numObjects);
-
-  for (let i = 0; i < numObjects; i++) {
-    const pivot = meshes[i];
-    scene.add(pivot);
-
-    const baseAngle = (i / numObjects) * Math.PI * 2;
-    const heroRadius = radius + Math.sin(i * 3.17) * HERO_ORBIT.variance;
-    const heroY = Math.cos(i * 2.39) * HERO_ORBIT.heightY;
-
-    objectsData.push({
-      mesh: pivot,
-      baseAngle,
-      orbitSpeed: 0.018,
-      heroRadius,
-      heroY,
-      visionRadius: heroRadius + 10 + Math.random() * 12,
-      visionY: heroY * 2.0 + (Math.random() - 0.5) * 30,
-      visionRotX: (Math.random() - 0.5) * Math.PI,
-      visionRotZ: (Math.random() - 0.5) * Math.PI,
-    });
-  }
-
-  let currentProgress = 0;
+  let fade = HERO_ORBIT.fade;
+  let orbit = 0;
+  let progress = 0; // 0 at the top of the page, 1 once the header has scrolled away
   let targetProgress = 0;
+  let introStart = 0;
+  let shown = -1;
+  let frameId = 0;
+  let lastFrame = 0;
+  let lastDraw = 0;
 
-  function updateScroll() {
-    const wh = window.innerHeight || 1;
-    targetProgress = Math.min(Math.max((window.scrollY || 0) / wh, 0), 1) || 0;
-  }
-
-  const onScroll = () => updateScroll();
-  window.addEventListener('scroll', onScroll, { passive: true });
-  updateScroll();
-
-  if (
-    window.__pithiaThreeStarted ||
-    document.body.classList.contains('pithia-ready')
-  ) {
-    startIntro();
-  }
-
-  const clock = new THREE.Clock();
-  const qHero = new THREE.Quaternion();
-  const qVision = new THREE.Quaternion();
-  const qCurrent = new THREE.Quaternion();
   const eHero = new THREE.Euler();
   const eVision = new THREE.Euler();
-  const frustum = new THREE.Frustum();
-  const projScreen = new THREE.Matrix4();
-  const cullSphere = new THREE.Sphere();
-  let loggedCull = false;
+  const qHero = new THREE.Quaternion();
+  const qVision = new THREE.Quaternion();
+  const { lerp } = THREE.MathUtils;
 
-  function updateViewFrustum() {
-    camera.updateMatrixWorld();
-    projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    frustum.setFromProjectionMatrix(projScreen);
-  }
-
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  function animate() {
-    frameId = requestAnimationFrame(animate);
-    const time = clock.getElapsedTime();
-
-    currentProgress += (targetProgress - currentProgress) * 0.08;
-    if (isNaN(currentProgress)) currentProgress = 0;
-    currentProgress = Math.max(0, Math.min(1, currentProgress));
-
-    let drawn = 0;
-
-    for (let i = 0; i < objectsData.length; i++) {
-      const data = objectsData[i];
-      const currentAngle = data.baseAngle + time * data.orbitSpeed;
-
-      const currentRadius = THREE.MathUtils.lerp(data.heroRadius, data.visionRadius, currentProgress);
-      const currentY = THREE.MathUtils.lerp(data.heroY, data.visionY, currentProgress);
-
-      data.mesh.position.set(
-        Math.cos(currentAngle) * currentRadius,
-        currentY,
-        Math.sin(currentAngle) * currentRadius,
+  /**
+   * Moves the papers, and switches off the ones the camera can't see.
+   * `spread` goes from 0 (tidy ring) to 1 (scattered as the page scrolls away).
+   */
+  function placeRing(spread) {
+    for (const paper of ring) {
+      const angle = paper.baseAngle + orbit;
+      const radius = lerp(paper.heroRadius, paper.visionRadius, spread);
+      const { mesh } = paper;
+      mesh.position.set(
+        Math.cos(angle) * radius,
+        lerp(paper.heroY, paper.visionY, spread),
+        Math.sin(angle) * radius,
       );
+
+      sphere.center.copy(mesh.position);
+      mesh.visible = frustum.intersectsSphere(sphere);
+      if (!mesh.visible) continue;
 
       // Turns the model's +Z toward the camera at the centre of the ring, so
       // every paper shows its cover wherever it is in the orbit.
-      const heroRotationY = -currentAngle - Math.PI / 2;
-
-      eHero.set(0, heroRotationY, 0);
-      qHero.setFromEuler(eHero);
-
-      eVision.set(data.visionRotX, heroRotationY, data.visionRotZ);
-      qVision.setFromEuler(eVision);
-
-      qCurrent.slerpQuaternions(qHero, qVision, currentProgress);
-      data.mesh.quaternion.copy(qCurrent);
-
-      // Camera sits at the centre of the ring and only looks forward.
-      // Hide everything outside that view so the shadow pass skips it too
-      // (frustum culling alone still draws off-screen casters into the shadow map).
-      const dist = Math.hypot(data.mesh.position.x, data.mesh.position.y, data.mesh.position.z);
-      cullSphere.center.copy(data.mesh.position);
-      cullSphere.radius = VIEW_CULL_PAD + dist * VIEW_CULL_SLACK;
-      const seen = frustum.intersectsSphere(cullSphere);
-      data.mesh.visible = seen;
-      if (seen) drawn++;
+      const facing = -angle - Math.PI / 2;
+      qHero.setFromEuler(eHero.set(0, facing, 0));
+      qVision.setFromEuler(eVision.set(paper.visionRotX, facing, paper.visionRotZ));
+      mesh.quaternion.slerpQuaternions(qHero, qVision, spread);
     }
-
-    const introFade =
-      introStartMs === 0 ? 0 : Math.min(1, (performance.now() - introStartMs) / INTRO_DURATION);
-    let scrollFade = 1 - Math.pow(currentProgress, 3);
-    if (isNaN(scrollFade)) scrollFade = 1;
-    const shown = introFade * scrollFade;
-    container.style.opacity = String(shown);
-
-    // The canvas is fully transparent before the intro and once the hero
-    // has scrolled away — skip the GPU frame until there is something to see.
-    if (shown <= 0.001) return;
-
-    if (DEV && !loggedCull) {
-      loggedCull = true;
-      console.info(`[hero] drawing ${drawn} of ${objectsData.length} — the rest sit outside the view`);
-    }
-
-    renderer.render(scene, camera);
   }
 
-  const onResize = () => {
-    width = window.innerWidth || 1024;
-    height = window.innerHeight || 768;
+  /** Line-up mode: one of each, in a row, facing the camera. */
+  function placeLine() {
+    const spacing = HERO_OBJECT_SIZE_CM.width * 1.3;
+    const halfWidth = (spacing * papers.length) / 2;
+    const distance = Math.max(14, (halfWidth / (Math.tan(degToRad(45) / 2) * camera.aspect)) * 1.1);
+    papers.forEach((paper, i) => {
+      paper.position.set(spacing * (i - (papers.length - 1) / 2), 0, -distance);
+      scene.add(paper);
+    });
+  }
+
+  function draw() {
+    if (FLAGS.lineUp) placeLine();
+    else placeRing(pace.still ? 0 : progress);
+    softFocus.render(scene, camera);
+  }
+
+  function resize() {
+    const width = container.clientWidth || window.innerWidth;
+    const height = container.clientHeight || window.innerHeight;
+    const { maxWidth, zoom, lift } = HERO_ORBIT_STACKED;
+    const stacked = window.innerWidth <= maxWidth;
+    fade = stacked ? HERO_ORBIT_STACKED.fade : HERO_ORBIT.fade;
     camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-    updateViewFrustum();
-    renderer.setSize(width, height);
-    updateScroll();
-  };
-  window.addEventListener('resize', onResize);
-  updateViewFrustum();
-
-  if (reducedMotion) {
-    container.style.opacity = '1';
-    renderer.render(scene, camera);
-  } else {
-    animate();
+    camera.zoom = stacked ? zoom : 1;
+    camera.setViewOffset(width, height, 0, stacked ? height * lift : 0, width, height);
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+    );
+    softFocus.resize(width, height, settings());
+    draw();
   }
 
-  return () => teardown(onResize, onScroll);
+  /** Fades the whole layer. At zero it leaves the page's work entirely. */
+  function show(amount) {
+    const next = amount < 0.004 ? 0 : Math.round(amount * 250) / 250;
+    if (next === shown) return;
+    shown = next;
+    container.style.opacity = String(next);
+    container.style.visibility = next ? 'visible' : 'hidden';
+  }
+
+  function frame(now) {
+    frameId = requestAnimationFrame(frame);
+    const gap = now - lastFrame;
+    const dt = Math.min(Math.max(gap, 0), 100) / 1000;
+    lastFrame = now;
+
+    pace.frame(gap);
+
+    const scrolling = Math.abs(targetProgress - progress) > 0.0005;
+    progress = scrolling ? lerp(targetProgress, progress, Math.pow(0.92, dt * 60)) : targetProgress;
+    if (targetProgress === 1 && 1 - progress ** fade < 0.02) progress = 1; // too faint to see
+
+    const intro = introStart ? Math.min(1, (now - introStart) / INTRO_DURATION) : 0;
+    show(Math.max(0, intro) * (1 - progress ** fade));
+
+    const gone = progress === 1 && targetProgress === 1;
+    const settled = pace.still && intro >= 1 && !scrolling;
+    if (gone || settled) {
+      // Nothing left to move. Scrolling starts it again.
+      cancelAnimationFrame(frameId);
+      frameId = 0;
+      return;
+    }
+    if (pace.still) return; // only the fade moves on a device that can't keep up
+
+    orbit += dt * HERO_ORBIT.speed;
+    const wait = scrolling ? 1000 / 60 : 1000 / settings().fps;
+    if (!pace.ready || now - lastDraw < wait - 4) return;
+    lastDraw = now;
+    draw();
+  }
+
+  function wake() {
+    if (frameId || !introStart || signal.aborted) return;
+    lastFrame = performance.now();
+    frameId = requestAnimationFrame(frame);
+  }
+
+  function onScroll() {
+    targetProgress = Math.min(Math.max(window.scrollY / (window.innerHeight || 1), 0), 1);
+    if (targetProgress < 1 || progress < 1) wake();
+  }
+
+  function startIntro() {
+    if (introStart) return;
+    introStart = performance.now();
+    wake();
+  }
+
+  const resizer = new ResizeObserver(resize);
+
+  // Phones may take the graphics memory back from a background tab. three.js
+  // recovers by itself, but a still picture also has to be drawn again.
+  renderer.domElement.addEventListener('webglcontextrestored', draw);
+
+  function stop() {
+    cancelAnimationFrame(frameId);
+    resizer.disconnect();
+    window.removeEventListener('scroll', onScroll);
+    window.removeEventListener('pithia:three-start', startIntro);
+    container.style.opacity = '';
+    container.style.visibility = '';
+    freePapers();
+    softFocus.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss();
+    renderer.domElement.remove();
+  }
+  signal.addEventListener('abort', stop, { once: true });
+
+  onScroll();
+  progress = targetProgress;
+  resize();
+  resizer.observe(container);
+
+  if (FLAGS.lineUp) {
+    show(1);
+    return;
+  }
+
+  window.addEventListener('scroll', onScroll, { passive: true });
+  if (window.__pithiaThreeStarted) startIntro();
+  else window.addEventListener('pithia:three-start', startIntro, { once: true });
+
+  if (DEV) {
+    const drawn = ring.filter(({ mesh }) => mesh.visible).length;
+    console.info(`[hero] ${papers.length} models, ${ring.length} in the ring, drawing the ${drawn} in view`);
+  }
 }

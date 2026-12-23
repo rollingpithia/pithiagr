@@ -1,49 +1,55 @@
 <script>
   import { onMount } from 'svelte';
   import { base } from '$app/paths';
-  import { initThreeHero } from '$lib/three-hero.js';
+  import { HERO_RENDER } from '$lib/hero-objects.js';
 
   let container;
 
-  /** Phones stay on the still hero. Tablets and desktops get the orbit. */
-  const wideScreen = '(min-width: 768px)';
+  /** Calls back once the page itself has loaded and the browser has a free moment. */
+  function whenIdle(callback) {
+    const soon = () =>
+      window.requestIdleCallback ? requestIdleCallback(callback, { timeout: 2000 }) : setTimeout(callback, 200);
+    if (document.readyState === 'complete') soon();
+    else window.addEventListener('load', soon, { once: true });
+  }
 
   onMount(() => {
-    const wide = window.matchMedia(wideScreen);
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
-    /** @type {(() => void) | undefined} */
-    let destroy;
-    let pending = false;
+    const wide = window.matchMedia('(min-width: 768px)');
+    /** @type {AbortController | undefined} */
+    let running;
 
-    async function sync() {
-      const show = wide.matches && !reduce.matches;
-      if (!show) {
-        destroy?.();
-        destroy = undefined;
+    function sync() {
+      const wanted = !reduce.matches && (HERO_RENDER.phones || wide.matches);
+      if (wanted === Boolean(running)) return;
+      if (!wanted) {
+        running.abort();
+        running = undefined;
         return;
       }
-      if (destroy || pending || !container) return;
-      pending = true;
-      try {
-        const teardown = await initThreeHero(container, { base });
-        if (!wide.matches || reduce.matches) {
-          teardown?.();
-          return;
+
+      const { signal } = (running = new AbortController());
+      whenIdle(async () => {
+        if (signal.aborted) return;
+        try {
+          // Loaded on demand, so three.js never holds up the page itself.
+          const { initThreeHero } = await import('$lib/three-hero.js');
+          if (!signal.aborted) await initThreeHero(container, { base, signal });
+        } catch (err) {
+          // No WebGL on this device: the page is complete without the papers.
+          if (import.meta.env.DEV) console.warn('[hero] not started', err);
         }
-        destroy = teardown;
-      } finally {
-        pending = false;
-      }
+      });
     }
 
     sync();
-    wide.addEventListener('change', sync);
     reduce.addEventListener('change', sync);
+    wide.addEventListener('change', sync);
 
     return () => {
-      wide.removeEventListener('change', sync);
       reduce.removeEventListener('change', sync);
-      destroy?.();
+      wide.removeEventListener('change', sync);
+      running?.abort();
     };
   });
 </script>

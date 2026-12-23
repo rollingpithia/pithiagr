@@ -40,7 +40,9 @@
     </div>
 
     <div class="hero-art hero-fade" style="animation-delay: 0.25s">
-      <img src={asset('/assets/pithia-silhouette.png')} alt="" class="hero-silhouette" />
+      <div class="hero-breath">
+        <img src={asset('/assets/pithia-silhouette.png')} alt="" class="hero-silhouette" />
+      </div>
     </div>
   </div>
 

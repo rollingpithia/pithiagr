@@ -174,10 +174,11 @@ button { font: inherit; cursor: pointer; }
 
 /* ─────────────────────────────────────────────────────────────
    Three.js hero overlay — orbital boxes layer
-   Sits BEHIND the hero content (z:1, below .hero at z:2), and
-   gets a soft blur so it reads as out-of-focus background depth
-   without competing with the foreground type & silhouette.
-   Opacity is driven by JS (fades out into the next section).
+   Sits BEHIND the hero content (z:1, below .hero at z:2). The
+   out-of-focus look is drawn by three-hero.js on a small canvas:
+   a CSS blur here would make the browser re-blur the whole screen
+   on every frame. Opacity is driven by JS (fades out into the
+   next section).
    ───────────────────────────────────────────────────────────── */
 #webgl-container {
   position: fixed;
@@ -186,15 +187,18 @@ button { font: inherit; cursor: pointer; }
   height: 100vh;
   z-index: 1;
   pointer-events: none;
-  /* soft depth-of-field so the boxes don't visually mix with the hero */
-  filter: blur(3px);
-  -webkit-filter: blur(3px);
+  contain: strict;
   /* Start invisible. three-hero.js fades it in only after the hero
      has settled (driven by the `pithia:three-start` event). */
   opacity: 0;
-  will-change: opacity;
+  visibility: hidden;
 }
-@media (max-width: 767px), (prefers-reduced-motion: reduce) {
+#webgl-container canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+@media (prefers-reduced-motion: reduce) {
   #webgl-container { display: none; }
 }
 
@@ -369,8 +373,23 @@ body.pithia-ready .hero-rule {
   filter:
     drop-shadow(0 24px 40px oklch(0.32 0.04 60 / 0.30))
     drop-shadow(0 0 30px oklch(0.96 0.10 85 / 0.20));
+}
+/* The wrapper moves, not the image: its shadows are drawn once and then
+   only scaled, instead of being blurred again on every frame. The room
+   around the image is for those shadows: Safari cuts them off at the edge
+   of anything that moves. */
+.hero-breath {
+  --room: 130px;
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: calc(100% + 2 * var(--room));
+  margin: calc(-1 * var(--room));
+  padding: var(--room);
+  pointer-events: none;
   animation: heroBreath 8s ease-in-out infinite alternate;
   transform-origin: 50% 60%;
+  will-change: transform;
 }
 @keyframes heroBreath {
   0%   { transform: scale(1.000); }
@@ -539,7 +558,7 @@ body.pithia-ready .hero-fade {
 @media (prefers-reduced-motion: reduce) {
   .hero-fade { animation: none !important; opacity: 1 !important; transform: none !important; }
   .hero-rule { animation: none !important; width: 96px; opacity: 1; }
-  .hero-silhouette { animation: none !important; }
+  .hero-breath { animation: none !important; }
   .hero-cta-primary::before { display: none; }
 }
 
