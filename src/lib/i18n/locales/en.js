@@ -365,6 +365,8 @@ export default {
     filterBrand: 'Filter by line',
     filterType: 'Filter by type',
     productCount: '{count} products',
+    previous: 'Previous',
+    next: 'Next',
     specs: {
       package: 'Package',
       count_per_unit: 'Count per unit',
@@ -376,6 +378,8 @@ export default {
       burn: 'Burn',
       watermark: 'Watermark',
       filter_length: 'Filter length',
+      diameter: 'Diameter',
+      filter_type: 'Filter type',
       sku: 'SKU',
       activated_carbon: 'Activated carbon',
       note: 'Note',

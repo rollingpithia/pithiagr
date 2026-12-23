@@ -368,6 +368,8 @@ export default {
     filterBrand: 'Φίλτρο γραμμής',
     filterType: 'Φίλτρο τύπου',
     productCount: '{count} προϊόντα',
+    previous: 'Προηγούμενα',
+    next: 'Επόμενα',
     specs: {
       package: 'Συσκευασία',
       count_per_unit: 'Τεμάχια ανά μονάδα',
@@ -379,6 +381,8 @@ export default {
       burn: 'Καύση',
       watermark: 'Υδατογράφημα',
       filter_length: 'Μήκος φίλτρου',
+      diameter: 'Διάμετρος',
+      filter_type: 'Τύπος φίλτρου',
       sku: 'Κωδικός',
       activated_carbon: 'Ενεργός άνθρακας',
       note: 'Σημείωση',

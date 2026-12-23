@@ -4,6 +4,7 @@
   import { reveal } from '$lib/actions/reveal.js';
   import { CATEGORIES, linesFor } from '$lib/catalogue.js';
   import { localized } from '$lib/catalogue-data.js';
+  import { plainText } from '$lib/rich-text.js';
   import Meander from '$lib/components/Meander.svelte';
 
   let { t, lang } = $props();
@@ -45,7 +46,7 @@
     <div class="cat-featured">
       {#each featured as cat, i (cat.slug)}
         {@const title = localized(cat.name, lang)}
-        {@const desc = localized(cat.description, lang)}
+        {@const desc = plainText(localized(cat.description, lang))}
         {@const lines = linesFor(cat)}
         <article class="cat-card cat-card--featured reveal reveal-d{i + 2}">
           <a class="cat-card-link" href={categoryHref(cat.slug)} aria-label={title}>
@@ -88,7 +89,7 @@
     <div class="cat-grid">
       {#each standard as cat, i (cat.slug)}
         {@const title = localized(cat.name, lang)}
-        {@const desc = localized(cat.description, lang)}
+        {@const desc = plainText(localized(cat.description, lang))}
         <article class="cat-card reveal reveal-d{i + 2}">
           <a class="cat-card-link" href={categoryHref(cat.slug)} aria-label={title}>
             <div class="cat-card-media">

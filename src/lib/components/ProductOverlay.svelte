@@ -1,15 +1,19 @@
 <script>
   import { asset } from '$lib/asset.js';
   import { localized, productLine, productSpecs } from '$lib/catalogue-data.js';
+  import RichText from '$lib/components/RichText.svelte';
 
   let { product, category, t, lang, onClose } = $props();
 
   const name = $derived(product ? localized(product.Name, lang) : '');
   const line = $derived(product ? productLine(product) : '');
-  const specs = $derived(product ? productSpecs(category, product, lang) : []);
+  const specs = $derived(product ? productSpecs(category, product, lang, t.products.specs) : []);
   const shortText = $derived(product ? localized(product['Short Description'], lang) : '');
   const description = $derived(product ? localized(product.Description, lang) : '');
   const image = $derived(product?.Image ? asset(String(product.Image)) : '');
+
+  /** @type {HTMLDivElement | undefined} */
+  let panel = $state();
 
   $effect(() => {
     if (!product) return;
@@ -18,10 +22,21 @@
     const onKey = (e) => {
       if (e.key === 'Escape') onClose();
     };
-    window.addEventListener('keydown', onKey);
+    // Capture: the panel keeps its own key presses to itself.
+    window.addEventListener('keydown', onKey, true);
     return () => {
       document.body.style.overflow = prev;
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  });
+
+  // Keyboard and screen reader users start in the sheet, and return to the product they opened.
+  $effect(() => {
+    if (!panel) return;
+    const opener = document.activeElement;
+    panel.focus({ preventScroll: true });
+    return () => {
+      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
     };
   });
 </script>
@@ -30,6 +45,7 @@
   <div class="prod-overlay" role="presentation" onclick={onClose}>
     <div
       class="prod-panel"
+      bind:this={panel}
       role="dialog"
       aria-modal="true"
       aria-labelledby="prod-title"
@@ -72,14 +88,17 @@
               {#each specs as spec (spec.key)}
                 <li class="prod-icon">
                   <img src={asset(spec.icon)} alt="" width="28" height="28" />
-                  <span>{spec.value}</span>
+                  <span>
+                    {#if spec.label}<span class="prod-icon-label">{spec.label}</span>{/if}
+                    {spec.value}
+                  </span>
                 </li>
               {/each}
             </ul>
           {/if}
 
           {#if description}
-            <p class="prod-description">{description}</p>
+            <div class="prod-description"><RichText text={description} /></div>
           {:else if !shortText}
             <p class="prod-desc-placeholder">{t.products.descriptionSoon}</p>
           {/if}
@@ -89,7 +108,7 @@
           {/if}
 
           {#if shortText}
-            <p class="prod-short">{shortText}</p>
+            <div class="prod-short"><RichText text={shortText} /></div>
           {/if}
         </div>
       </div>

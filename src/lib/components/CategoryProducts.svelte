@@ -4,6 +4,7 @@
   import { reveal } from '$lib/actions/reveal.js';
   import { categoryAttributes, isListed, localized, productAttributes, productLine } from '$lib/catalogue-data.js';
   import ProductOverlay from '$lib/components/ProductOverlay.svelte';
+  import RichText from '$lib/components/RichText.svelte';
 
   let { t, lang, category } = $props();
 
@@ -47,11 +48,7 @@
     </a>
     <h1 class="display reveal reveal-d2 cat-hero-title">{title}</h1>
     <div class="cat-intro reveal reveal-d3">
-      {#each description.split(/\n\n+/) as paragraph}
-        {#if paragraph.trim()}
-          <p>{paragraph}</p>
-        {/if}
-      {/each}
+      <RichText text={description} />
     </div>
     <p class="reveal reveal-d4 cat-hero-count">
       {t.products.productCount.replace('{count}', String(filtered.length))}

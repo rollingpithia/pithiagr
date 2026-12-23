@@ -1358,6 +1358,7 @@ body.pithia-ready .hero-fade {
   background: var(--bg);
   border: 1px solid var(--stroke-strong);
   box-shadow: 0 32px 80px oklch(0.18 0.02 260 / 0.25);
+  outline: none; /* it gets the focus when it opens, a ring around all of it says nothing */
   animation: prodSlideUp 0.35s cubic-bezier(.2,.7,.2,1);
 }
 
@@ -1367,9 +1368,10 @@ body.pithia-ready .hero-fade {
 }
 
 .prod-close {
-  position: absolute;
+  /* stays in reach while the sheet scrolls, without taking up any room */
+  position: sticky;
   top: 16px;
-  right: 16px;
+  margin: 16px 16px -56px auto;
   z-index: 2;
   display: flex;
   align-items: center;
@@ -1539,11 +1541,20 @@ body.pithia-ready .hero-fade {
   background: oklch(0.96 0.02 85 / 0.5);
 }
 
-.prod-description,
-.prod-short,
+.prod-description > *,
+.prod-short > *,
+.type2-alt > * {
+  margin: 0;
+}
+
+.prod-description > * + *,
+.prod-short > * + *,
+.type2-alt > * + * {
+  margin-top: 1.2em;
+}
+
 .cat-hero-copy,
-.cat-card-desc,
-.type2-alt {
+.cat-card-desc {
   white-space: pre-line;
 }
 
@@ -1570,6 +1581,16 @@ body.pithia-ready .hero-fade {
   width: 28px;
   height: 28px;
   margin-top: 1px;
+}
+
+.prod-icon-label {
+  display: block;
+  margin-bottom: 1px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
 }
 
 .prod-desc-rule {
@@ -1722,7 +1743,8 @@ body.pithia-ready .hero-fade {
 
 @media (max-width: 800px) {
   .prod-layout {
-    grid-template-columns: 1fr;
+    /* minmax(0, …): the filter row scrolls inside the page instead of widening it */
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
 
@@ -1825,6 +1847,7 @@ body.pithia-ready .hero-fade {
   .prod-close {
     width: 44px;
     height: 44px;
+    margin-bottom: -60px;
   }
 
   .prod-icons {

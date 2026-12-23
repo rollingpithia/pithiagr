@@ -32,6 +32,17 @@ npm run preview
 
 The static output lands in `build/`.
 
+## Product texts
+
+The catalogue is in `data/*.json`. Descriptions can use a little formatting:
+
+| Type this | To get |
+|---|---|
+| `**text**` | bold |
+| `*text*` | italic |
+| `\n\n` | a new paragraph |
+| `\n- text` | a list item |
+
 ## Deploy to GitHub Pages
 
 The site is a static SvelteKit build. `.github/workflows/pages.yml` already builds `build/` and publishes it. Do not add a second workflow.

@@ -2,6 +2,7 @@
   import CategoryProducts from '$lib/components/CategoryProducts.svelte';
   import CategoryType2 from '$lib/components/CategoryType2.svelte';
   import { localized } from '$lib/catalogue-data.js';
+  import { plainText } from '$lib/rich-text.js';
   import { getContext } from 'svelte';
 
   let { data } = $props();
@@ -10,7 +11,7 @@
 
   const category = $derived(data.category);
   const title = $derived(localized(category.name, lang()));
-  const description = $derived(localized(category.description, lang()));
+  const description = $derived(plainText(localized(category.description, lang())));
 </script>
 
 <svelte:head>

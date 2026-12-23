@@ -17,6 +17,18 @@ const SKIP_FIELDS = new Set([
   'Alt Text',
 ]);
 
+/** Fields that can have an icon, and their label in the interface texts (products.specs). */
+const SPEC_LABELS = {
+  'Per Pack Quantity & Display Quantity': 'package',
+  Dimentions: 'size',
+  Thickness: 'thickness',
+  'Grams/Weight': 'weight_gsm',
+  'Burn Rate': 'burn',
+  Diameter: 'diameter',
+  'Filter Type': 'filter_type',
+  Material: 'material',
+};
+
 const NAMES = {
   xartakia: { el: 'Χαρτάκια', en: 'Rolling papers', es: 'Papel de liar', nl: 'Vloeitjes' },
   filtrakia: { el: 'Φιλτράκια', en: 'Filter tips', es: 'Filtros', nl: 'Filtertips' },
@@ -129,16 +141,19 @@ export function categoryLines(category) {
  * @param {{ icons?: Record<string, string> }} category
  * @param {Record<string, unknown>} product
  * @param {string} lang
+ * @param {Record<string, string>} labels
  */
-export function productSpecs(category, product, lang) {
+export function productSpecs(category, product, lang, labels) {
   const icons = category.icons ?? {};
-  /** @type {{ key: string, icon: string, value: string }[]} */
+  /** @type {{ key: string, icon: string, label: string, value: string }[]} */
   const specs = [];
   for (const [key, icon] of Object.entries(icons)) {
     if (SKIP_FIELDS.has(key)) continue;
     const value = localized(product[key], lang).trim();
     if (!value) continue;
-    specs.push({ key, icon, value });
+    // Some values are typed with their label in front: "Packaging: 50 units".
+    const own = value.match(/^([^:\d]{2,24}):\s+(.+)$/s);
+    specs.push({ key, icon, label: own?.[1] ?? labels[SPEC_LABELS[key]] ?? '', value: own?.[2] ?? value });
   }
   return specs;
 }

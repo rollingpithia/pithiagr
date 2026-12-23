@@ -365,6 +365,8 @@ export default {
     filterBrand: 'Filtrar por línea',
     filterType: 'Filtrar por tipo',
     productCount: '{count} productos',
+    previous: 'Anteriores',
+    next: 'Siguientes',
     specs: {
       package: 'Paquete',
       count_per_unit: 'Unidades por paquete',
@@ -376,6 +378,8 @@ export default {
       burn: 'Combustión',
       watermark: 'Filigrana',
       filter_length: 'Longitud del filtro',
+      diameter: 'Diámetro',
+      filter_type: 'Tipo de filtro',
       sku: 'SKU',
       activated_carbon: 'Carbón activo',
       note: 'Nota',

@@ -365,6 +365,8 @@ export default {
     filterBrand: 'Filter op lijn',
     filterType: 'Filter op type',
     productCount: '{count} producten',
+    previous: 'Vorige',
+    next: 'Volgende',
     specs: {
       package: 'Verpakking',
       count_per_unit: 'Stuks per eenheid',
@@ -376,6 +378,8 @@ export default {
       burn: 'Verbranding',
       watermark: 'Watermerk',
       filter_length: 'Filterlengte',
+      diameter: 'Diameter',
+      filter_type: 'Filtertype',
       sku: 'SKU',
       activated_carbon: 'Actieve kool',
       note: 'Opmerking',

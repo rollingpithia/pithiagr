@@ -4,6 +4,7 @@
   import { reveal } from '$lib/actions/reveal.js';
   import { hasAltText, isListed, localized } from '$lib/catalogue-data.js';
   import Meander from '$lib/components/Meander.svelte';
+  import RichText from '$lib/components/RichText.svelte';
 
   let { t, lang, category } = $props();
 
@@ -36,11 +37,7 @@
     </a>
     <h1 class="display reveal reveal-d2 cat-hero-title">{title}</h1>
     <div class="cat-intro reveal reveal-d3">
-      {#each description.split(/\n\n+/) as paragraph}
-        {#if paragraph.trim()}
-          <p>{paragraph}</p>
-        {/if}
-      {/each}
+      <RichText text={description} />
     </div>
   </div>
 </section>
@@ -69,7 +66,7 @@
               {#if name}
                 <h2 class="display type2-name">{name}</h2>
               {/if}
-              <p class="type2-alt">{alt}</p>
+              <div class="type2-alt"><RichText text={alt} /></div>
             </div>
           </article>
         {/each}
@@ -79,12 +76,12 @@
     {#if gallery.length}
       <div class="type2-gallery">
         <div class="type2-gallery-head">
-          <button type="button" class="type2-nav" onclick={() => scrollGallery(-1)} aria-label={t.products.viewDetails}>
+          <button type="button" class="type2-nav" onclick={() => scrollGallery(-1)} aria-label={t.products.previous}>
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M10 4L6 8l4 4" stroke="currentColor" stroke-width="1.5" fill="none" />
             </svg>
           </button>
-          <button type="button" class="type2-nav" onclick={() => scrollGallery(1)} aria-label={t.products.viewDetails}>
+          <button type="button" class="type2-nav" onclick={() => scrollGallery(1)} aria-label={t.products.next}>
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" fill="none" />
             </svg>
