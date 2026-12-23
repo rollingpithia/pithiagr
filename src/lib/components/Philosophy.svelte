@@ -11,7 +11,7 @@
   use:reveal
   class="philosophy"
 >
-  <SmokeField count={4} opacity={0.18} hue="primary" />
+  <SmokeField count={4} opacity={0.18} />
 
   <div class="container philosophy-inner">
     <div class="philosophy-intro">
@@ -88,7 +88,6 @@
     gap: 0;
     border: 1px solid var(--hairline);
     background: oklch(0.96 0.012 80 / 0.7);
-    backdrop-filter: blur(4px);
   }
 
   .philosophy-card {

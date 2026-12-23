@@ -6,7 +6,7 @@
 </script>
 
 <section id="chronicle" use:reveal class="timeline">
-  <SmokeField count={5} opacity={0.18} hue="primary" />
+  <SmokeField count={5} opacity={0.18} />
   <div class="timeline-grain" aria-hidden="true"></div>
 
   <div class="container timeline-inner">

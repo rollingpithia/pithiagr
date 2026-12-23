@@ -9,7 +9,7 @@
 </script>
 
 <section class="story-values paper-grain" use:reveal>
-  <SmokeField count={4} opacity={0.14} hue="primary" />
+  <SmokeField count={4} opacity={0.14} />
 
   <div class="container story-values-inner">
     <header class="story-head">

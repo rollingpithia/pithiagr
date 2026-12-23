@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { base } from '$app/paths';
   import { asset } from '$lib/asset.js';
-  import { createSky } from '$lib/starfield.js';
+  import { createSky, grainImage } from '$lib/starfield.js';
 
   /** @type {{ t: import('$lib/i18n/index.js').Messages, kyanosSrc?: string, argyrosSrc?: string, seriesHref?: string }} */
   let {
@@ -42,12 +42,14 @@
   let canvasEl;
   let galleryEl;
   let sky;
+  let grain = $state('');
 
   const reduce = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   $effect(() => {
     if (!canvasEl || !sectionEl) return;
 
+    grain = grainImage();
     sky = createSky(canvasEl, { reducedMotion: reduce() });
     sky.resize();
     untrack(() => sky.to(colorways[index].id, 0));
@@ -58,13 +60,10 @@
     let inView = false;
     const sync = () => (inView && !document.hidden ? sky.start() : sky.stop());
 
-    const io = new IntersectionObserver(
-      ([e]) => {
-        inView = e.isIntersecting;
-        sync();
-      },
-      { rootMargin: '120px' },
-    );
+    const io = new IntersectionObserver(([e]) => {
+      inView = e.isIntersecting;
+      sync();
+    });
     io.observe(sectionEl);
 
     document.addEventListener('visibilitychange', sync);
@@ -111,6 +110,7 @@
   aria-labelledby="starry-title"
 >
   <canvas class="sky" bind:this={canvasEl} aria-hidden="true"></canvas>
+  <div class="grain" style:background-image={grain} aria-hidden="true"></div>
 
   <div class="container wrap">
     <header class="lede">
@@ -183,7 +183,8 @@
     scroll-margin-top: 5rem;
   }
 
-  .sky {
+  .sky,
+  .grain {
     position: absolute;
     inset: 0;
     width: 100%;
