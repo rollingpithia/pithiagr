@@ -119,6 +119,7 @@ button { font: inherit; cursor: pointer; }
   text-transform: uppercase;
   font-weight: 600;
   border-radius: 0;
+  text-decoration: none;
   transition: background .25s ease, color .25s ease, transform .25s ease;
 }
 .btn:hover { background: transparent; color: var(--ink); }
@@ -429,8 +430,9 @@ body.pithia-ready .hero-rule {
 /* Scroll cue (discreet) */
 .hero-scroll-cue {
   position: absolute;
-  left: 50%; bottom: 22px;
-  transform: translateX(-50%);
+  /* centred with margins, because the entrance animation uses transform */
+  inset-inline: 0; bottom: 22px;
+  width: max-content; margin-inline: auto;
   display: flex; flex-direction: column;
   align-items: center; gap: 8px;
   font-size: 10px;
@@ -539,7 +541,7 @@ body.pithia-ready .hero-fade {
 
 /* — Short viewports — */
 @media (max-height: 720px) {
-  .hero { padding: 86px 0 70px; }
+  .hero { padding: 86px 0 96px; }
   .hero-headline { font-size: clamp(40px, 6.2vw, 72px) !important; }
 }
 
