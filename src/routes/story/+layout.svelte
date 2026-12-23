@@ -12,6 +12,7 @@
   import Header from '$lib/components/Header.svelte';
   import Footer from '$lib/components/Footer.svelte';
   import AgeGate from '$lib/components/AgeGate.svelte';
+  import { hasEntered, rememberEntered } from '$lib/age-gate.js';
 
   let { children } = $props();
 
@@ -20,7 +21,7 @@
   const displayFont = 'cormorant';
 
   let lang = $state(DEFAULT_LOCALE);
-  let entered = $state(false);
+  let entered = $state(!AGE_GATE_ENABLED || hasEntered());
   let scrolled = $state(true);
 
   const t = $derived(getMessages(lang));
@@ -36,12 +37,6 @@
 
   onMount(() => {
     lang = resolveLocale(localStorage.getItem(LOCALE_STORAGE_KEY) ?? DEFAULT_LOCALE);
-
-    if (!AGE_GATE_ENABLED) {
-      entered = true;
-    } else if (sessionStorage.getItem('pithia-entered') === '1') {
-      entered = true;
-    }
 
     const onScroll = () => {
       scrolled = window.scrollY > 24;
@@ -63,7 +58,7 @@
   }
 
   function enter() {
-    sessionStorage.setItem('pithia-entered', '1');
+    rememberEntered();
     entered = true;
   }
 
@@ -78,7 +73,7 @@
 
 <Header {lang} {setLang} {t} {scrolled} page="story" />
 
-<main class="sub-page" style:filter={entered ? 'none' : 'blur(10px)'} style:transition="filter .6s ease">
+<main class="sub-page">
   {@render children?.()}
   <Footer {t} />
 </main>

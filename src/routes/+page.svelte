@@ -17,6 +17,7 @@
   import Filtrakia from '$lib/components/Filtrakia.svelte';
   import Footer from '$lib/components/Footer.svelte';
   import AgeGate from '$lib/components/AgeGate.svelte';
+  import { hasEntered, rememberEntered } from '$lib/age-gate.js';
   import ThreeHero from '$lib/components/ThreeHero.svelte';
 
   const AGE_GATE_ENABLED = true;
@@ -24,7 +25,7 @@
   const displayFont = 'cormorant';
 
   let lang = $state(DEFAULT_LOCALE);
-  let entered = $state(false);
+  let entered = $state(!AGE_GATE_ENABLED || hasEntered());
   let scrolled = $state(false);
 
   const t = $derived(getMessages(lang));
@@ -38,12 +39,6 @@
 
   onMount(() => {
     lang = resolveLocale(localStorage.getItem(LOCALE_STORAGE_KEY) ?? DEFAULT_LOCALE);
-
-    if (!AGE_GATE_ENABLED) {
-      entered = true;
-    } else if (sessionStorage.getItem('pithia-entered') === '1') {
-      entered = true;
-    }
 
     const onScroll = () => {
       scrolled = window.scrollY > 80;
@@ -74,7 +69,7 @@
   }
 
   function enter() {
-    sessionStorage.setItem('pithia-entered', '1');
+    rememberEntered();
     entered = true;
   }
 
@@ -92,7 +87,7 @@
 <Header {lang} {setLang} {t} {scrolled} />
 <ThreeHero />
 
-<main style:filter={entered ? 'none' : 'blur(10px)'} style:transition="filter .6s ease">
+<main>
   <Hero {t} />
   <Philosophy {t} />
   <Physis {t} />

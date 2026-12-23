@@ -38,6 +38,10 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 html { scroll-behavior: smooth; }
+/* Age check: never drawn for someone who already passed it (class set in
+   app.html), and the page behind it doesn't scroll until they do. */
+html.pithia-entered .age-gate { display: none; }
+html:not(.pithia-entered):has(.age-gate:not([inert])) { overflow: hidden; }
 body {
   background: var(--bg);
   color: var(--ink);
