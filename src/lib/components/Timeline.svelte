@@ -1,12 +1,10 @@
 <script>
-  import SmokeField from './SmokeField.svelte';
   import { reveal } from '$lib/actions/reveal.js';
 
   let { t } = $props();
 </script>
 
 <section id="chronicle" use:reveal class="timeline">
-  <SmokeField count={5} opacity={0.18} />
   <div class="timeline-grain" aria-hidden="true"></div>
 
   <div class="container timeline-inner">

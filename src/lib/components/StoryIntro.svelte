@@ -1,5 +1,4 @@
 <script>
-  import SmokeField from './SmokeField.svelte';
   import ColumnSvg from './ColumnSvg.svelte';
   import Meander from './Meander.svelte';
   import { reveal } from '$lib/actions/reveal.js';
@@ -9,8 +8,6 @@
 </script>
 
 <section class="story-values paper-grain" use:reveal>
-  <SmokeField count={4} opacity={0.14} />
-
   <div class="container story-values-inner">
     <header class="story-head">
       <div class="eyebrow reveal story-eyebrow">{t.story.eyebrow}</div>

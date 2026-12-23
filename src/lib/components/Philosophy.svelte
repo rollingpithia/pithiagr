@@ -1,5 +1,4 @@
 <script>
-  import SmokeField from './SmokeField.svelte';
   import ColumnSvg from './ColumnSvg.svelte';
   import { reveal } from '$lib/actions/reveal.js';
 
@@ -11,8 +10,6 @@
   use:reveal
   class="philosophy"
 >
-  <SmokeField count={4} opacity={0.18} />
-
   <div class="container philosophy-inner">
     <div class="philosophy-intro">
       <div class="eyebrow reveal philosophy-eyebrow">{t.philosophy.eyebrow}</div>

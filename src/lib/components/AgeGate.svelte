@@ -1,6 +1,5 @@
 <script>
   import { fade } from 'svelte/transition';
-  import SmokeField from './SmokeField.svelte';
   import ColumnSvg from './ColumnSvg.svelte';
   import { asset } from '$lib/asset.js';
 
@@ -13,8 +12,6 @@
   class="age-gate"
   out:fade|global={{ duration: 600 }}
 >
-  <SmokeField count={9} opacity={0.7} />
-
   <div class="age-gate-columns" aria-hidden="true">
     <div class="age-gate-column"><ColumnSvg side="left" height="100%" /></div>
     <div class="age-gate-column"><ColumnSvg side="right" height="100%" /></div>
