@@ -10,7 +10,7 @@ import nl from './locales/nl.js';
  * @property {{ title: string, description: string }} meta
  * @property {{ name: string }} brand
  * @property {{ home: string, story: string, philosophy: string, physis: string, timeline: string, catalogue: string, findUs: string, contact: string, menu: string, close: string }} nav
- * @property {{ eyebrow: string, title: string, sub: string, enter: string, leave: string, legal: string }} age
+ * @property {{ language: string, eyebrow: string, title: string, sub: string, enter: string, leave: string, legal: string }} age
  * @property {Object} hero
  * @property {Object} philosophy
  * @property {Object} physis
@@ -26,10 +26,10 @@ import nl from './locales/nl.js';
 
 /** Supported locales — add a file under locales/ and register it here. */
 export const LOCALES = [
-  { code: 'el', label: 'ΕΛ', htmlLang: 'el' },
-  { code: 'en', label: 'EN', htmlLang: 'en' },
-  { code: 'es', label: 'ES', htmlLang: 'es' },
-  { code: 'nl', label: 'NL', htmlLang: 'nl' },
+  { code: 'el', label: 'ΕΛ', name: 'Ελληνικά', htmlLang: 'el' },
+  { code: 'en', label: 'EN', name: 'English', htmlLang: 'en' },
+  { code: 'es', label: 'ES', name: 'Español', htmlLang: 'es' },
+  { code: 'nl', label: 'NL', name: 'Nederlands', htmlLang: 'nl' },
 ];
 
 export const DEFAULT_LOCALE = 'el';

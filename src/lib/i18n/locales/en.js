@@ -20,6 +20,7 @@ export default {
     close: 'Close',
   },
   age: {
+    language: 'Language',
     eyebrow: 'ORACLE OF ENTRY',
     title: 'Cross the threshold of the temple',
     sub: 'This place is for adults. Are you 18 years or older?',

@@ -80,7 +80,7 @@
 </main>
 
 {#if !entered}
-  <AgeGate {t} onEnter={enter} onLeave={leave} />
+  <AgeGate {t} {lang} {setLang} onEnter={enter} onLeave={leave} />
 {/if}
 
 <style>

@@ -20,6 +20,7 @@ export default {
     close: 'Cerrar',
   },
   age: {
+    language: 'Idioma',
     eyebrow: 'ORÁCULO DE ENTRADA',
     title: 'Cruza el umbral del templo',
     sub: 'Este lugar es para adultos. ¿Tienes 18 años o más?',

@@ -20,6 +20,7 @@ export default {
     close: 'Sluiten',
   },
   age: {
+    language: 'Taal',
     eyebrow: 'ORAKEL VAN TOEGANG',
     title: 'Stap over de drempel van de tempel',
     sub: 'Deze plek is voor volwassenen. Ben je 18 jaar of ouder?',
